@@ -1935,12 +1935,17 @@ class _LiveChannel:
         self.subs = {}                 # viewer queue -> bytes still to skip to land on a packet boundary
         self.pos = 0                   # bytes broadcast so far
         self.idle_timer = None
+        self.errors = []               # the remux's last stderr lines, logged when it exits
+        # The probe window has to reach the first audio packet: the tune-in snow is full-frame noise,
+        # which a GPU encoder turns into a high-bitrate burst, so 200 KB can be all video and the remux
+        # quits with "sample rate not set". It only delays the very start, which the snow covers anyway.
         self.remux = subprocess.Popen(
             [streamer.ffmpeg, "-hide_banner", "-loglevel", "error", "-nostdin",
-             "-probesize", "200000", "-analyzeduration", "500000",
+             "-probesize", "2000000", "-analyzeduration", "3000000",
              "-f", "mpegts", "-i", "pipe:0", "-map", "0", "-c", "copy",
              "-mpegts_flags", "+resend_headers", "-pat_period", "0.5", "-f", "mpegts", "pipe:1"],
-            stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, bufsize=0, **NO_WINDOW)
+            stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, bufsize=0, **NO_WINDOW)
+        threading.Thread(target=self._drain, daemon=True).start()
         threading.Thread(target=self._fan_out, daemon=True).start()
         threading.Thread(target=self._produce, args=(streamer,), daemon=True).start()
         log.info("[%s] on the air", cid)
@@ -1973,6 +1978,17 @@ class _LiveChannel:
                     self.pos += len(chunk)
         finally:
             self.close()
+
+    def _drain(self):
+        """Read the remux's stderr (so it can never fill up and stall ffmpeg) and, once it exits,
+        log why if it quit on its own or complained."""
+        for line in self.remux.stderr:
+            self.errors.append(line.decode("utf-8", "replace").rstrip())
+            del self.errors[:-20]
+        code = self.remux.wait()
+        if self.errors or not self.stop.is_set():
+            log.warning("[%s] remux stopped (exit code %s)%s", self.cid, code,
+                        "".join("\n    " + line for line in self.errors) or ", no error output")
 
     def subscribe(self):
         q = queue.Queue(maxsize=600)
