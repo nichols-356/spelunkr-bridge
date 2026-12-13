@@ -22,7 +22,8 @@ ENV PYTHONUNBUFFERED=1 \
     PUBLIC_URL="" \
     GPU="" \
     UPDATE_YTDLP=true \
-    EXTRA_ARGS=""
+    EXTRA_ARGS="" \
+    CHANNELS=/config/channels.json
 VOLUME /config
 EXPOSE 8765
 ENTRYPOINT ["/app/docker-entrypoint.sh"]

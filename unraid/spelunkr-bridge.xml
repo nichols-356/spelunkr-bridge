@@ -21,5 +21,6 @@
   <Config Name="Intel GPU" Target="/dev/dri" Default="/dev/dri" Mode="" Description="For Quick Sync / VAAPI encoding. Remove if you have no Intel GPU (it then uses the CPU)." Type="Device" Display="always" Required="false" Mask="false">/dev/dri</Config>
   <Config Name="GPU render node" Target="GPU" Default="" Mode="" Description="The node Jellyfin uses (Dashboard - Playback - Transcoding - QSV Device), e.g. /dev/dri/renderD128. Empty tries each one." Type="Variable" Display="always" Required="false" Mask="false"></Config>
   <Config Name="Extra options" Target="EXTRA_ARGS" Default="" Mode="" Description="Other options, e.g. --skip vacation-slides --no-vhs-cards (see the README)" Type="Variable" Display="advanced" Required="false" Mask="false"></Config>
+  <Config Name="Channels file" Target="CHANNELS" Default="/config/channels.json" Mode="" Description="Your channels.json, as a path inside the container. Change it only if the file isn't in the config folder." Type="Variable" Display="advanced" Required="false" Mask="false">/config/channels.json</Config>
   <Config Name="Update yt-dlp at start" Target="UPDATE_YTDLP" Default="true" Mode="" Description="Keeps the YouTube channels working when YouTube changes things" Type="Variable" Display="advanced" Required="false" Mask="false">true</Config>
 </Container>

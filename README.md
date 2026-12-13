@@ -292,6 +292,7 @@ Things to know:
 | `GPU` | GPU render node, e.g. `/dev/dri/renderD128`. Empty tries each one. |
 | `EXTRA_ARGS` | Any other [options](#options), e.g. `--skip vacation-slides --no-vhs-cards` |
 | `UPDATE_YTDLP` | `true` (default) updates yt-dlp at every start |
+| `CHANNELS` | Where your `channels.json` is, if not in `/config`, e.g. `/channels/channels.json` on a read-only mount. Default `/config/channels.json`. |
 | `TZ` | Your timezone, e.g. `America/Chicago` (Unraid sets this itself) |
 
 The `/config` folder holds the saved schedules and your `channels.json`, if you add one (start from [`examples/`](examples/)). Music paths like `music/...` still find the built-in music; to use your own, put a `music` folder in `/config`.
