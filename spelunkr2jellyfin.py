@@ -1478,7 +1478,10 @@ class Catalog:
             with open(state_file, encoding="utf-8") as f:
                 state = json.load(f)
         vs = state["versions"]
-        fingerprint = [(it["id"], it["duration"]) for it in items]
+        # the whole saved item counts, not just ids and lengths: titles, show names and grouping (progTitle,
+        # progDesc, prog, cont) end up in the guide, so a title_strip, block_minutes or show rename rolls out
+        # as a new version too. Items saved by older versions compare the same way (no extra fields needed).
+        fingerprint = items
 
         def track(t):
             t = dict(t)
@@ -1505,7 +1508,7 @@ class Catalog:
                 self._vcache[key] = Version(cid, v, manifest, None, platform)
             return self._vcache[key]
 
-        fp = lambda v: [(it["id"], it["duration"]) for it in v["items"]]
+        fp = lambda v: v["items"]
         changed = False
         if not vs:
             t = (now_ms() // 1000) * 1000
@@ -1542,7 +1545,7 @@ class Catalog:
                        "startIndex": start_index, "items": items})
             del vs[:-3]
             changed = True
-            log.info("%s: playlist changed - new lineup takes over at %s", cid,
+            log.info("%s: playlist or titles changed - new lineup takes over at %s", cid,
                      time.strftime("%H:%M", time.localtime(start / 1000)))
         if changed and state_file:
             with open(state_file, "w", encoding="utf-8") as f:
