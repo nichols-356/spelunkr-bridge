@@ -1,10 +1,10 @@
 # Builds the Docker image and publishes it to ghcr.io/<owner>/spelunkr-bridge
-# on every push to main (tag "latest") and every version tag like v1.1 (tag "1.1").
+# on every push to dev (tag "latest") and every version tag like v1.1 (tag "1.1").
 name: Docker image
 
 on:
   push:
-    branches: [main]
+    branches: [dev]
     tags: ["v*"]
   workflow_dispatch:
 
