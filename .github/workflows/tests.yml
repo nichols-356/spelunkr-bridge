@@ -1,13 +1,13 @@
-# Runs the regression tests (pytest via uv) on every pull request and every push to main.
+# Runs the regression tests (pytest via uv) on every pull request and every push to main or dev (this fork builds from dev).
 # The job's check name is "tests": keep it stable, it is meant to be a required status check on main.
 # No path filters on purpose: a required check that never runs leaves pull requests waiting forever.
 name: Tests
 
 on:
   pull_request:
-    branches: [main]
+    branches: [main, dev]
   push:
-    branches: [main]
+    branches: [main, dev]
   workflow_dispatch:
 
 permissions:
