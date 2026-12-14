@@ -5,7 +5,8 @@
 #    No Intel GPU? Delete the "devices" lines; it encodes on the CPU.
 # 3. docker compose up -d
 # To add your own YouTube channels, put a channels.json in the /config folder and restart
-# (start from examples/ in the repo).
+# (start from examples/ in the repo). To keep it somewhere else, mount it and set CHANNELS to its
+# path inside the container, e.g. CHANNELS=/channels/channels.json.
 services:
   spelunkr:
     image: ghcr.io/bwhiteman12-code/spelunkr-bridge:latest
