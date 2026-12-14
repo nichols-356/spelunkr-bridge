@@ -1239,6 +1239,15 @@ class Catalog:
                 progs.append({"key": key, "title": base or it["title"], "items": [it]})
         return progs
 
+    @staticmethod
+    def _shuffle(progs, cid, name, k=0):
+        """For "order": "shuffle": the programs (so multi-part uploads stay together) in a fixed pseudo-random order.
+        The seed comes from the channel id and show name, so every lineup build (refreshes, restarts,
+        --now/--export) gets the same order and the guide matches what airs. Not random() or hash(),
+        which differ per process."""
+        seed = "%s-shuffle-%s" % (cid, name) + ("-%d" % k if k else "")   # k: the show's k-th playlist
+        return shuffle_deck(progs, [], js_hash(seed))
+
     def _youtube_items(self, ch):
         """The channel's videos in airing order. Each show keeps its own order; with several shows they're
         spread evenly through the rotation like a TV schedule, and multi-part uploads stay together."""
@@ -1259,7 +1268,7 @@ class Catalog:
         videos = []
         for show in shows:
             vids = []
-            for pl in show["playlists"]:
+            for k, pl in enumerate(show["playlists"]):
                 url, order = (pl, show.get("order")) if isinstance(pl, str) else (pl["url"], pl.get("order", show.get("order")))
                 try:
                     got = [it for it in self._playlist(cid, url) if it["id"] not in bad]
@@ -1271,32 +1280,38 @@ class Catalog:
                         raise
                     log.warning("%s: skipping %s (%s)", cid, url, e)
                     continue
-                vids.append((order, got))
+                vids.append((order, got, k))
             videos.append(vids)
         if yt.get("unique"):
             # a video on several playlists airs once, under its most specific show: the shortest one
             # that still runs at least min_show_minutes (so one-clip playlists don't become 1-minute blocks)
-            length = [sum(it["duration"] for _, g in vids for it in g) for vids in videos]
+            length = [sum(it["duration"] for _, g, _ in vids for it in g) for vids in videos]
             floor = float(yt.get("min_show_minutes") or 10) * 60
             home = {}
             for s, vids in enumerate(videos):
-                for _, g in vids:
+                for _, g, _ in vids:
                     for it in g:
                         home.setdefault(it["id"], []).append(s)
             home = {v: min(ss, key=lambda s: (length[s] < floor, length[s], s)) for v, ss in home.items()}
-            videos = [[(o, [it for it in g if home[it["id"]] == s and not seen.add(it["id"])])
-                       for o, g in vids] for s, vids, seen in ((s, vids, set()) for s, vids in enumerate(videos))]
+            videos = [[(o, [it for it in g if home[it["id"]] == s and not seen.add(it["id"])], k)
+                       for o, g, k in vids] for s, vids, seen in ((s, vids, set()) for s, vids in enumerate(videos))]
         block_s = float(yt.get("block_minutes") or 0) * 60
         lineups, names = [], []
         for show, vids in zip(shows, videos):
-            progs = []
-            for order, got in vids:
+            progs, name = [], show.get("name") or ""
+            whole = show.get("order") == "shuffle"
+            for order, got, k in vids:
                 p = self._programs(got)
                 if order == "oldest-first":
                     p.reverse()
+                elif order == "shuffle" and not whole:
+                    p = self._shuffle(p, cid, name, k)
                 progs += p
+            if whole:
+                # one shuffle over all of the show's playlists, so they mix
+                progs = self._shuffle(progs, cid, name)
             if block_s and progs:
-                progs = self._blocks(progs, block_s, show.get("name") or "")
+                progs = self._blocks(progs, block_s, name)
             for p in progs:
                 n = len(p["items"])
                 for i, it in enumerate(p["items"]):

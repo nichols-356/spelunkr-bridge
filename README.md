@@ -201,7 +201,7 @@ Per channel:
 - `card_seconds`: how long each bump card stays up. The examples use 20. The slides slow down evenly to fill the time, and a full station break (channel card plus network card) runs about 44 seconds. Leave it out for Spelunkr's own pacing.
 
 Under `"youtube"`:
-- `"playlist"` (one show) or `"shows"`: a list of `{"name", "playlists", "order"}`. `order` is `"oldest-first"` or the playlist's own order.
+- `"playlist"` (one show) or `"shows"`: a list of `{"name", "playlists", "order"}`. `order` is `"oldest-first"`, `"shuffle"` or the playlist's own order. `"shuffle"` mixes the show's videos into a fixed order picked from the channel id and show name, so the guide stays right across refreshes and restarts; multi-part uploads still air together and in order. A playlist entry can also be `{"url", "order"}` to set the order for that playlist alone.
 - `"breaks": "sponsorblock"` also puts commercial breaks mid-episode, where SponsorBlock users marked segment changes.
 - `"skip"`: videos to leave out, as video ids or YouTube links, e.g. `["vcBkm1nOI5k", "https://www.youtube.com/watch?v=JkWk_chVcJk"]`. The example channels use it for videos YouTube age-restricts, so the guide is right from the first start. The bridge still finds new unplayable videos on its own and drops them. To see what it found, check `cache/custom__unplayable.json`; those videos are good candidates for your list.
 - `"unique": true` airs each video once.
