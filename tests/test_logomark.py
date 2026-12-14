@@ -52,7 +52,9 @@ def test_transparent_background_and_own_colors(tool, ffmpeg_bin, tmp_path):
     lm = tool.convert(tool.load(str(img), "contain", "neighbor", ffmpeg_bin, "#ffffff"), 4, "#666666", 0, 128)
     assert lm["rows"][0] == "." * 32
     (letter,) = {ch for r in lm["rows"] for ch in r} - {"."}
-    assert lm["palette"] == {letter: "#00a000"}
+    assert list(lm["palette"]) == [letter]
+    # ffmpeg builds round colors a little differently on the way through YUV
+    assert tool.dist(tool.rgb(lm["palette"][letter]), tool.rgb("#00a000")) < 10
 
 
 def test_cli_prints_json_and_writes_preview(ffmpeg_bin, tmp_path):
