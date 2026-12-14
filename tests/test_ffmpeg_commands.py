@@ -1,7 +1,9 @@
 """ffmpeg command lines, checked as argument lists (nothing is run here except in the ffmpeg-marked tests)."""
 import json
 import os
+import queue
 import subprocess
+import threading
 import types
 
 import pytest
@@ -294,18 +296,116 @@ def test_remux_command(app, monkeypatch):
         def __init__(self, cmd, **kw):
             started.append(cmd)
             self.stdout = types.SimpleNamespace(read=lambda n: b"")
+            self.stderr = []
             self.stdin = None
 
         def kill(self):
             pass
+
+        def wait(self):
+            return 0
     monkeypatch.setattr(app.subprocess, "Popen", FakeProc)
     fake = types.SimpleNamespace(ffmpeg="ffmpeg", _run_channel=lambda cid, sink, stop: None)
     live = app._LiveChannel(fake, "tc")
     live.stop.wait(5)
-    assert started == [["ffmpeg", "-hide_banner", "-loglevel", "error", "-nostdin", "-probesize", "200000",
-                        "-analyzeduration", "500000", "-f", "mpegts", "-i", "pipe:0", "-map", "0", "-c", "copy",
+    assert started == [["ffmpeg", "-hide_banner", "-loglevel", "error", "-nostdin", "-probesize", "2000000",
+                        "-analyzeduration", "3000000", "-f", "mpegts", "-i", "pipe:0", "-map", "0", "-c", "copy",
                         "-mpegts_flags", "+resend_headers", "-pat_period", "0.5", "-f", "mpegts", "pipe:1"]]
 
+
+
+def _first_audio_packet(ts):
+    """Byte offset of the first TS packet that starts an audio PES (stream id 0xC0-0xDF), or None."""
+    for i in range(0, len(ts) - 187, 188):
+        p = ts[i:i + 188]
+        if p[0] != 0x47 or not p[1] & 0x40:             # not a packet that starts a PES
+            continue
+        start = 4 + (1 + p[4] if (p[3] >> 4) & 2 else 0)  # skip the adaptation field
+        if p[start:start + 3] == b"\0\0\1" and 0xC0 <= p[start + 3] <= 0xDF:
+            return i
+    return None
+
+
+def _live_channel(app, ffmpeg_bin, feed, end=False):
+    """A real _LiveChannel (real remux) whose producer writes `feed` once a viewer has subscribed, then
+    (with `end`) closes the remux's input. Returns the channel and the viewer's queue."""
+    subscribed = threading.Event()
+
+    def run_channel(cid, sink, stop):
+        subscribed.wait(10)
+        view = memoryview(feed)
+        while view and not stop.is_set():
+            view = view[sink.write(view[:65536]) or 0:]   # unbuffered pipe: writes can be partial
+        if end:
+            sink.close()
+        stop.wait(60)
+
+    live = app._LiveChannel(types.SimpleNamespace(ffmpeg=ffmpeg_bin, _run_channel=run_channel), "tc")
+    q = live.subscribe()
+    subscribed.set()
+    return live, q
+
+
+def _read(q, want, timeout=60):
+    """What the viewer receives, until it has `want` bytes, the stream ends, or nothing comes for `timeout` s."""
+    got = bytearray()
+    while len(got) < want:
+        try:
+            chunk = q.get(timeout=timeout)
+        except queue.Empty:
+            break
+        if chunk is None:
+            break
+        got += chunk
+    return bytes(got)
+
+
+@pytest.mark.ffmpeg
+def test_remux_gets_through_a_video_heavy_tune_in_burst(app, ffmpeg_bin, monkeypatch, caplog):
+    """The tune-in snow is full-frame noise, which a GPU encoder turns into a high-bitrate burst, so the
+    first audio packet can sit more than a megabyte into the stream. If the remux stops probing before
+    it, ffmpeg quits with "sample rate not set" and every viewer gets 0 bytes. Here a 20 Mbit/s MPEG-2
+    encode of the snow (no GPU needed) stands in for that burst."""
+    monkeypatch.setattr(app, "subprocess", subprocess)
+    burst = subprocess.run(
+        [ffmpeg_bin, "-hide_banner", "-loglevel", "error",
+         "-f", "lavfi", "-i", "color=c=0x808080:s=640x480:r=30000/1001:d=2",
+         "-f", "lavfi", "-i", "anoisesrc=color=white:amplitude=0.06:sample_rate=48000",
+         "-map", "0:v", "-map", "1:a", "-vf", "noise=alls=100:allf=t+u,format=yuv420p",
+         "-c:v", "mpeg2video", "-b:v", "20M", "-maxrate", "20M", "-bufsize", "8M", "-c:a", "aac",
+         "-t", "2", "-f", "mpegts", "pipe:1"], capture_output=True, timeout=120, check=True).stdout
+    # the burst really is the problem case: no audio within the old 200 KB probe window
+    assert _first_audio_packet(burst) > 200_000
+
+    live, q = _live_channel(app, ffmpeg_bin, burst)
+    try:
+        got = _read(q, len(burst) // 2)
+    finally:
+        live.close()
+    assert len(got) >= len(burst) // 2, "viewer got %d bytes; remux said: %s" % (len(got), live.errors)
+    assert got[0] == 0x47 and _first_audio_packet(got) is not None
+    live.remux.wait(10)
+    assert "remux stopped" not in caplog.text         # closed by the bridge: nothing to report
+
+
+@pytest.mark.ffmpeg
+def test_remux_failure_is_logged_with_ffmpegs_error(app, ffmpeg_bin, monkeypatch, caplog):
+    """When the remux quits on its own, its exit code and error lines reach the log (they used to go to
+    /dev/null, so a channel that sent 0 bytes left no trace)."""
+    monkeypatch.setattr(app, "subprocess", subprocess)
+    live, q = _live_channel(app, ffmpeg_bin, b"this is not an MPEG-TS stream" * 1000, end=True)
+    try:
+        assert _read(q, 1) == b""
+        live.remux.wait(30)
+    finally:
+        live.close()
+    for _ in range(100):                               # the log line is written by the remux's stderr thread
+        if "remux stopped" in caplog.text:
+            break
+        live.stop.wait(0.05)
+    assert "[tc] remux stopped (exit code" in caplog.text
+    assert any(line.strip() for line in live.errors)
+    assert live.errors[-1] in caplog.text
 
 # -- yt-dlp stream lookup (subprocess stubbed) -----------------------------------------
 
